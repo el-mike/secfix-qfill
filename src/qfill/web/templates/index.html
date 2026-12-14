@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}qfill · questionnaires{% endblock %}
+{% block content %}
+<h1>Questionnaires</h1>
+
+<div class="panel">
+  <form id="upload" class="row">
+    <strong>Upload an empty questionnaire</strong>
+    <input type="file" name="file" accept=".xlsx" required>
+    <button class="primary" type="submit">Upload &amp; fill</button>
+  </form>
+</div>
+
+<table>
+  <thead><tr><th>Name</th><th>Status</th><th>Answered</th><th>Needs review</th><th>Approved</th>
+    <th>Threshold</th><th>Created</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+</table>
+
+<h2>Knowledge base</h2>
+<div class="panel">
+  <div class="row" style="margin-bottom:8px">
+    <button id="ingest" type="button">Ingest kb/</button>
+    <span id="ingest-result" class="muted small"></span>
+  </div>
+  <table>
+    <thead><tr><th>File</th><th>Entries</th><th>SHA-256</th><th>Ingested</th></tr></thead>
+    <tbody id="kb-rows"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let pollTimer = null;
+
+  async function loadQuestionnaires() {
+    const { items } = await api('/api/questionnaires');
+    const rows = document.getElementById('rows');
+    rows.innerHTML = items.length ? items.map(q => `
+      <tr>
+        <td><a href="/questionnaires/${q.id}">${esc(q.filename)}</a>${q.error ? `<div class="small" style="color:var(--red)">${esc(q.error)}</div>` : ''}</td>
+        <td>${badge(q.status)}</td>
+        <td>${q.counts.answered} / ${q.counts.total}</td>
+        <td>${q.counts.needs_review ? badge(q.counts.needs_review, 'red') : '0'}</td>
+        <td>${q.counts.approved}</td>
+        <td>${q.confidence_threshold}</td>
+        <td class="small muted nowrap">${new Date(q.created_at).toLocaleString()}</td>
+        <td>${q.status === 'ready' ? `<a href="/api/questionnaires/${q.id}/download">Download</a>` : ''}</td>
+      </tr>`).join('') : '<tr><td colspan="8" class="muted">No questionnaires yet. Upload one above.</td></tr>';
+
+    clearTimeout(pollTimer);
+    if (items.some(q => q.status === 'filling')) pollTimer = setTimeout(refresh, 2000);
+  }
+
+  async function loadKb() {
+    const { documents } = await api('/api/kb');
+    document.getElementById('kb-rows').innerHTML = documents.length ? documents.map(d => `
+      <tr><td>${esc(d.filename)}</td><td>${d.entries}</td>
+        <td class="small muted" title="${esc(d.sha256)}">${esc(d.sha256.slice(0, 12))}…</td>
+        <td class="small muted nowrap">${new Date(d.ingested_at).toLocaleString()}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="muted">Nothing ingested yet. Click "Ingest kb/".</td></tr>';
+  }
+
+  async function refresh() {
+    try { await Promise.all([loadQuestionnaires(), loadKb()]); } catch (e) { showError(e); }
+  }
+
+  document.getElementById('upload').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.target, button = form.querySelector('button');
+    button.disabled = true; showError(null);
+    const label = button.textContent;
+    button.textContent = 'Analysing layout…';  // the upload waits for the layout analysis (Claude, unless cached)
+    try {
+      await api('/api/questionnaires', { method: 'POST', body: new FormData(form) });
+      form.reset();
+      await refresh();
+    } catch (e) { showError(e); } finally { button.disabled = false; button.textContent = label; }
+  });
+
+  document.getElementById('ingest').addEventListener('click', async (ev) => {
+    const button = ev.target, label = button.textContent;
+    button.disabled = true; button.textContent = 'Ingesting…'; showError(null);
+    try {
+      const r = await api('/api/kb/ingest', { method: 'POST' });
+      document.getElementById('ingest-result').textContent =
+        `Ingested: ${r.ingested.join(', ') || '—'} · skipped: ${r.skipped.join(', ') || '—'} · ${r.entries_total} entries total`;
+      await loadKb();
+    } catch (e) { showError(e); } finally { button.disabled = false; button.textContent = label; }
+  });
+
+  refresh();
+</script>
+{% endblock %}

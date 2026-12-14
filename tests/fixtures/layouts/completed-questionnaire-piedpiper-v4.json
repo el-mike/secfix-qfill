@@ -1,0 +1,23 @@
+{
+  "sheets": [
+    {"sheet": "Instructions", "is_questionnaire": false, "note": "Instructions text only."},
+    {
+      "sheet": "SaaS Questionnaire",
+      "is_questionnaire": true,
+      "note": "Question table below the vendor details block.",
+      "header_row": 12,
+      "question_column": "E",
+      "context_columns": ["C", "D"],
+      "answer_columns": [
+        {"column": "G", "kind": "rating", "scale_min": 1, "scale_max": 5, "scale_key_range": "'Formulae'!K3:L7"},
+        {"column": "I", "kind": "text"}
+      ],
+      "ignored_columns": [
+        {"column": "F", "reason": "requester_owned", "note": "Weighting set by the requester."},
+        {"column": "H", "reason": "computed", "note": "Weighted score derived from weighting and rating."},
+        {"column": "J", "reason": "computed", "note": "RAG status formula."}
+      ]
+    },
+    {"sheet": "Formulae", "is_questionnaire": false, "note": "Formula reference and rating key."}
+  ]
+}

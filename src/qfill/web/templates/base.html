@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}qfill{% endblock %}</title>
+  <style>
+    :root { --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --bg:#f6f8fa; --accent:#0969da;
+            --red:#cf222e; --red-bg:#ffebe9; --green:#1a7f37; --green-bg:#dafbe1; --amber:#9a6700; --amber-bg:#fff8c5; }
+    * { box-sizing: border-box; }
+    body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); margin: 0; }
+    header { padding: 12px 24px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; align-items: baseline; }
+    header a.brand { font-weight: 600; font-size: 16px; color: var(--fg); text-decoration: none; }
+    main { padding: 20px 24px; max-width: 1400px; }
+    h1 { font-size: 20px; margin: 0 0 12px; } h2 { font-size: 16px; margin: 24px 0 8px; }
+    a { color: var(--accent); }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+    th { background: var(--bg); font-weight: 600; white-space: nowrap; }
+    button, select, input[type=file] { font: inherit; }
+    button { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    textarea { width: 100%; min-height: 80px; font: inherit; }
+    .muted { color: var(--muted); } .small { font-size: 12px; } .nowrap { white-space: nowrap; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+    .badge { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600;
+             background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
+    .badge.red { background: var(--red-bg); color: var(--red); border-color: #ffcecb; }
+    .badge.green { background: var(--green-bg); color: var(--green); border-color: #aceebb; }
+    .badge.amber { background: var(--amber-bg); color: var(--amber); border-color: #eac54f; }
+    #error { display: none; background: var(--red-bg); color: var(--red); border: 1px solid #ffcecb;
+             border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<header><a class="brand" href="/">qfill</a><span class="muted">security questionnaire filler</span></header>
+<main>
+  <div id="error"></div>
+  {% block content %}{% endblock %}
+</main>
+<script>
+  // Shared helpers: fetch wrapper that surfaces API errors ({detail: {code, message, ...}}).
+  async function api(path, opts = {}) {
+    const res = await fetch(path, opts);
+    if (res.ok) return res.status === 204 ? null : res.json();
+    let detail = { code: String(res.status), message: res.statusText };
+    try { detail = (await res.json()).detail || detail; } catch (_) {}
+    const err = new Error(`${detail.code}: ${detail.message}`);
+    err.detail = detail; err.status = res.status;
+    throw err;
+  }
+  function showError(err) {
+    const box = document.getElementById('error');
+    if (!err) { box.style.display = 'none'; return; }
+    const extra = err.detail && (err.detail.errors || err.detail.sheets || err.detail.question_ids);
+    box.textContent = err.message + (extra ? '\n' + JSON.stringify(extra) : '');
+    box.style.display = 'block';
+  }
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  const STATUS_CLASS = { filling: 'amber', in_review: 'red', ready: 'green', failed: 'red',
+                         needs_review: 'red', auto_approved: 'green', approved: 'green', edited: 'green' };
+  function badge(text, cls) { return `<span class="badge ${cls || STATUS_CLASS[text] || ''}">${esc(text)}</span>`; }
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

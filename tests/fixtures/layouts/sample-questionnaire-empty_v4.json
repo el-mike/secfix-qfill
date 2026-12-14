@@ -1,0 +1,33 @@
+{
+  "sheets": [
+    {"sheet": "Summary", "is_questionnaire": false, "note": "Completion summary per section."},
+    {
+      "sheet": "access control",
+      "is_questionnaire": true,
+      "note": "One question per row with a response dropdown and comment.",
+      "header_row": 4,
+      "question_column": "A",
+      "context_columns": [],
+      "answer_columns": [{"column": "B", "kind": "choice"}, {"column": "C", "kind": "text"}],
+      "ignored_columns": [
+        {"column": "D", "reason": "attachment", "note": "Attachments."},
+        {"column": "E", "reason": "follow_up", "note": "Follow-up question."},
+        {"column": "F", "reason": "follow_up", "note": "Follow-up response."}
+      ]
+    },
+    {
+      "sheet": "data security & cryptography",
+      "is_questionnaire": true,
+      "note": "One question per row with a response dropdown and comment.",
+      "header_row": 4,
+      "question_column": "A",
+      "context_columns": [],
+      "answer_columns": [{"column": "B", "kind": "choice"}, {"column": "C", "kind": "text"}],
+      "ignored_columns": [
+        {"column": "D", "reason": "attachment", "note": "Attachments."},
+        {"column": "E", "reason": "follow_up", "note": "Follow-up question."},
+        {"column": "F", "reason": "follow_up", "note": "Follow-up response."}
+      ]
+    }
+  ]
+}

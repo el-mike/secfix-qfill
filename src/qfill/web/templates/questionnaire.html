@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}qfill · review{% endblock %}
+{% block content %}
+<p class="small"><a href="/">← All questionnaires</a></p>
+<h1 id="title">Questionnaire</h1>
+
+<div class="panel row" id="summary"><span class="muted">Loading…</span></div>
+
+<div class="row" style="margin-bottom:12px">
+  <label>Show
+    <select id="filter"><option value="">All</option><option value="needs_review">Needs review</option><option value="prefilled">Pre-filled</option></select>
+  </label>
+  <label>Sort
+    <select id="sort"><option value="">Sheet order</option><option value="confidence">Confidence (lowest first)</option></select>
+  </label>
+  <span style="flex:1"></span>
+  <button id="refill" type="button" title="Re-answer questions that are unanswered or need review">Re-run fill</button>
+  <a id="download" href="/api/questionnaires/{{ qid }}/download"><button type="button" class="primary" disabled>Download .xlsx</button></a>
+</div>
+
+<table>
+  <thead><tr><th>Cell row</th><th>Context</th><th style="width:22%">Question</th><th style="width:34%">Answer</th>
+    <th>Confidence</th><th>Citations</th><th>Review</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+{% endblock %}
+
+{% block scripts %}
+<style>
+  tr.needs-review > td { background: #fff5f4; }
+  .answer-text { white-space: pre-wrap; }
+  .target { margin-bottom: 8px; } .target:last-child { margin-bottom: 0; }
+  .target label { display: block; font-size: 12px; color: var(--muted); }
+  details summary { cursor: pointer; color: var(--accent); }
+  .citation { margin: 6px 0; padding-left: 8px; border-left: 3px solid var(--line); font-size: 12px; }
+</style>
+<script>
+  const QID = {{ qid }};
+  let state = null;          // last QuestionnaireDetail
+  let pollTimer = null;
+
+  const fmtConfidence = c => c.toFixed(2);
+
+  function renderSummary(s) {
+    document.getElementById('title').textContent = s.filename;
+    document.getElementById('summary').innerHTML = `
+      ${badge(s.status)}
+      <span>Answered <strong>${s.counts.answered}</strong> / ${s.counts.total}</span>
+      <span>Needs review <strong>${s.counts.needs_review}</strong></span>
+      <span>Approved <strong>${s.counts.approved}</strong></span>
+      ${s.counts.prefilled ? `<span>Pre-filled <strong>${s.counts.prefilled}</strong></span>` : ''}
+      <span class="muted">Confidence threshold ${s.confidence_threshold}</span>
+      ${s.error ? `<span style="color:var(--red)">${esc(s.error)}</span>` : ''}`;
+    const ready = s.status === 'ready';
+    document.querySelector('#download button').disabled = !ready;
+    document.getElementById('download').title = ready ? '' : 'Download is available once nothing needs review';
+    document.getElementById('refill').disabled = s.status === 'filling';
+  }
+
+  function valueText(t, v) {
+    if (v === undefined || v === null || v === '') return '<span class="muted">—</span>';
+    if (t.kind === 'rating') return `<strong>${esc(v)}</strong> <span class="muted">${esc((t.labels || {})[String(v)] || '')}</span>`;
+    return `<span class="answer-text">${esc(v)}</span>`;
+  }
+
+  function editor(q, t, v) {
+    const id = `v-${q.id}-${t.cell}`;
+    if (t.kind === 'rating' || t.kind === 'choice') {
+      const opts = (t.options || []).map(o => {
+        const label = t.kind === 'rating' ? `${o} — ${(t.labels || {})[o] || ''}` : o;
+        return `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(label)}</option>`;
+      }).join('');
+      return `<select id="${id}"><option value="">— choose —</option>${opts}</select>`;
+    }
+    const max = t.max_len ? `maxlength="${t.max_len}"` : '';
+    return `<textarea id="${id}" ${max}>${esc(v ?? '')}</textarea>`;
+  }
+
+  function renderRow(q) {
+    const a = q.answer, threshold = state.confidence_threshold;
+    const needsReview = a && a.status === 'needs_review';
+    const editable = needsReview && state.status !== 'filling';
+    const prefilled = a && a.status === 'prefilled';
+    // no_evidence / model_error answers have no values: approving is rejected (422 empty_answer), edit instead
+    const empty = a && !Object.values(a.values).some(v => v !== null && v !== '');
+    const kept = Object.entries(q.prefilled_values || {}).map(([cell, v]) => `
+      <div class="target"><label>${esc(cell)} · pre-filled in the upload, kept as is</label>
+        <span class="answer-text">${esc(v)}</span></div>`).join('');
+    const targets = kept + q.targets.map(t => `
+      <div class="target"><label>${esc(t.cell)} · ${esc(t.kind)}${t.max_len ? ` · max ${t.max_len}` : ''}</label>
+        ${editable ? editor(q, t, a.values[t.cell]) : valueText(t, a ? a.values[t.cell] : null)}</div>`).join('');
+    const confidence = a && !prefilled ? badge(fmtConfidence(a.confidence), a.confidence < threshold ? 'red' : 'green') : '<span class="muted">—</span>';
+    const citations = a && a.citations.length ? `<details><summary>${a.citations.length} source${a.citations.length > 1 ? 's' : ''}</summary>
+        ${a.citations.map(c => `<div class="citation"><div><strong>${esc(c.question)}</strong></div>
+          <div>${esc(c.answer)}</div><div class="muted">${esc(c.source)}</div></div>`).join('')}</details>`
+      : '<span class="muted">none</span>';
+    const review = a ? `${badge(a.status)}
+        ${a.review_reasons.map(r => `<div class="small" style="color:var(--red)">${esc(r)}</div>`).join('')}
+        <div class="small muted" title="Model rationale">${esc(a.rationale)}</div>
+        ${editable ? `<div class="row" style="margin-top:8px">
+          <button type="button" class="primary" onclick="approve(${q.id})" ${empty ? 'disabled title="Nothing to approve: fill in the answer and save the edit"' : ''}>Approve</button>
+          <button type="button" onclick="saveEdit(${q.id})">Save edit</button></div>` : ''}`
+      : `<span class="muted">${state.status === 'filling' ? 'answering…' : 'unanswered'}</span>`;
+    const context = Object.entries(q.context).map(([k, v]) => `<div><span class="muted small">${esc(k)}</span><br>${esc(v)}</div>`).join('');
+    return `<tr id="q-${q.id}" class="${needsReview ? 'needs-review' : ''}">
+      <td class="nowrap small">${esc(q.sheet)}<br><strong>row ${q.row}</strong></td>
+      <td class="small">${context || '<span class="muted">—</span>'}</td>
+      <td class="answer-text">${esc(q.text)}</td>
+      <td>${targets}</td><td>${confidence}</td><td>${citations}</td><td>${review}</td></tr>`;
+  }
+
+  function render() {
+    renderSummary(state);
+    document.getElementById('rows').innerHTML = state.questions.length
+      ? state.questions.map(renderRow).join('')
+      : '<tr><td colspan="7" class="muted">No questions match this filter.</td></tr>';
+  }
+
+  async function load() {
+    const params = new URLSearchParams();
+    const status = document.getElementById('filter').value, sort = document.getElementById('sort').value;
+    if (status) params.set('status', status);
+    if (sort) params.set('sort', sort);
+    try {
+      state = await api(`/api/questionnaires/${QID}?${params}`);
+      render();
+    } catch (e) { showError(e); }
+    clearTimeout(pollTimer);
+    if (state && state.status === 'filling') pollTimer = setTimeout(load, 2000);
+  }
+
+  async function patchAnswer(questionId, body) {
+    showError(null);
+    try {
+      const r = await api(`/api/questionnaires/${QID}/questions/${questionId}/answer`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const { questionnaire, question } = r;
+      const keep = !document.getElementById('filter').value || question.answer.status === document.getElementById('filter').value;
+      state = { ...state, ...questionnaire,
+        questions: state.questions.flatMap(q => q.id !== question.id ? [q] : keep ? [question] : []) };
+      render();
+    } catch (e) { showError(e); }
+  }
+
+  function approve(questionId) { return patchAnswer(questionId, { action: 'approve' }); }
+
+  function saveEdit(questionId) {
+    const q = state.questions.find(x => x.id === questionId);
+    const values = {};
+    for (const t of q.targets) {
+      const raw = document.getElementById(`v-${q.id}-${t.cell}`).value;
+      values[t.cell] = t.kind === 'rating' && raw !== '' ? parseInt(raw, 10) : raw;
+    }
+    return patchAnswer(questionId, { action: 'edit', values });
+  }
+
+  document.getElementById('filter').addEventListener('change', load);
+  document.getElementById('sort').addEventListener('change', load);
+  document.getElementById('refill').addEventListener('click', async () => {
+    showError(null);
+    try { await api(`/api/questionnaires/${QID}/fill`, { method: 'POST' }); await load(); } catch (e) { showError(e); }
+  });
+  document.getElementById('download').addEventListener('click', ev => {
+    if (document.querySelector('#download button').disabled) ev.preventDefault();
+  });
+
+  load();
+</script>
+{% endblock %}
