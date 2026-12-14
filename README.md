@@ -11,7 +11,7 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-export ANTHROPIC_API_KEY=sk-ant-...
+ant auth login                     # or: export ANTHROPIC_API_KEY=sk-ant-...
 uv run qfill serve                 # http://127.0.0.1:8000
 ```
 
